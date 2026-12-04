@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build release archive
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          STAGE="surface-laptop-studio-dgpu-fix-${TAG}"
+          mkdir -p "$STAGE"
+          cp -r install.sh uninstall.sh README.md LICENSE patches scripts "$STAGE/"
+          chmod +x "$STAGE/install.sh" "$STAGE/uninstall.sh"
+          tar -czf "${STAGE}.tar.gz" "$STAGE"
+          sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+
+      - name: Generate release notes
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ARCHIVE="surface-laptop-studio-dgpu-fix-${TAG}.tar.gz"
+          cat <<EOF > release_notes.md
+          ## Surface Laptop Studio dGPU Fix (${TAG})
+
+          Fixes NVIDIA RTX 3050 Ti power management on the **Microsoft Surface Laptop Studio 1 (Model 1964)** under Linux:
+          - **10W Sleep Throttle Fix:** Prevents the dGPU from waking out of \`D3cold\` stuck at 10W (\`P8\` state).
+          - **D3cold Idle Sleep:** Enables Runtime D3 (\`0W\` / \`0 MHz\` idle draw) with Wayland sleep stability.
+          - **50W Dynamic Boost (Optional):** Unlocks 50.0W TGP on AC power via ACPI \`SGPC\` steering + \`nvidia-open-dkms\` patch.
+          - **+650 MHz VRAM Overclock (Optional):** Applies 6.15 GHz memory clock offset via NVML natively on Wayland.
+
+          ---
+
+          ## Requirements
+          - \`linux-surface\` kernel (recommended for full Surface ACPI support).
+          - **AC charger connected** for 50W mode (on battery, the Surface EC clamps the GPU to 35W).
+          - \`nvidia-open-dkms\` — required only if you opt into the 50W Dynamic Boost patch.
+
+          ---
+
+          ## Installation
+
+          ### Option 1: From Release Archive
+          \`\`\`bash
+          curl -fLO https://github.com/${{ github.repository }}/releases/download/${TAG}/${ARCHIVE}
+          tar -xzf ${ARCHIVE}
+          cd surface-laptop-studio-dgpu-fix-${TAG}
+          sudo ./install.sh
+          sudo reboot
+          \`\`\`
+
+          ### Option 2: Via Git Clone
+          \`\`\`bash
+          git clone https://github.com/${{ github.repository }}.git
+          cd surface-laptop-studio-dgpu-fix
+          chmod +x install.sh
+          sudo ./install.sh
+          sudo reboot
+          \`\`\`
+
+          ### Non-Interactive Flags
+          \`\`\`bash
+          # Full 50W Dynamic Boost patch:
+          sudo ./install.sh --nvpcf-patch
+
+          # Stock drivers only (fixes 10W bug at factory 35W TGP):
+          sudo ./install.sh --no-nvpcf-patch
+          \`\`\`
+          EOF
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ARCHIVE="surface-laptop-studio-dgpu-fix-${TAG}.tar.gz"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Surface Laptop Studio dGPU Fix ${TAG}" --notes-file release_notes.md
+            gh release upload "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --clobber
+          else
+            gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" \
+              --title "Surface Laptop Studio dGPU Fix ${TAG}" \
+              --notes-file release_notes.md
+          fi
