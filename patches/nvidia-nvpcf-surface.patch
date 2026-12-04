@@ -248,7 +248,15 @@ diff -Naur a/src/nvidia/arch/nvalloc/unix/src/osapi.c b/src/nvidia/arch/nvalloc/
  }
  
  /*!
-@@ -5666,6 +5689,7 @@
+@@ -5645,6 +5668,7 @@
+     void              *fp;
+     THREAD_STATE_NODE threadState;
+     NV_STATUS         rmStatus = NV_OK;
++    nv_state_t        *target_nv = NULL;
+ 
+     NV_ENTER_RM_RUNTIME(sp,fp);
+     threadStateInit(&threadState, THREAD_STATE_FLAGS_NONE);
+@@ -5666,6 +5690,7 @@
              {
                 gpuNotifySubDeviceEvent(pGpu, NV2080_NOTIFIERS_NVPCF_EVENTS,
                                         NULL, 0, 0, 0);
@@ -256,7 +264,7 @@ diff -Naur a/src/nvidia/arch/nvalloc/unix/src/osapi.c b/src/nvidia/arch/nvalloc/
              }
              os_unref_dynamic_power(nv, NV_DYNAMIC_PM_FINE);
          }
-@@ -5673,6 +5697,13 @@
+@@ -5673,6 +5698,13 @@
      }
  
      threadStateFree(&threadState, THREAD_STATE_FLAGS_NONE);

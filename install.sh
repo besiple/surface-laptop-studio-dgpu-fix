@@ -78,7 +78,7 @@ if [ "$NVPCF_PATCH_EXPLICIT" = false ] && [ -t 0 ]; then
     echo -e "  ${DIM}Requires nvidia-open-dkms (open-gpu-kernel-modules).${RESET}"
     echo -e "  ${DIM}Skipping this still fixes the 10W sleep bug at stock 35W TGP.${RESET}"
     read -r -p "  Patch nvidia-open-dkms for 50W Dynamic Boost? [y/N]: " patch_answer
-    if [[ "$patch_answer" =~ ^[Yy]$ ]]; then
+    if [[ "$patch_answer" =~ ^[[:space:]]*[Yy]([Ee][Ss])?[[:space:]]*$ ]]; then
         ENABLE_NVPCF_PATCH=true
     fi
 fi
@@ -89,7 +89,7 @@ if [ -t 0 ]; then
     echo -e "  ${DIM}Microsoft tuned VRAM down to 5.5 GHz for battery efficiency.${RESET}"
     echo -e "  ${DIM}+650 MHz (6151 MHz) is the hardware sweet spot tested 100% stable.${RESET}"
     read -r -p "  Enable +650 MHz VRAM memory overclock? [y/N]: " oc_answer
-    if [[ "$oc_answer" =~ ^[Yy]$ ]]; then
+    if [[ "$oc_answer" =~ ^[[:space:]]*[Yy]([Ee][Ss])?[[:space:]]*$ ]]; then
         ENABLE_MEM_OC=true
     fi
 fi
@@ -223,35 +223,51 @@ if [ "$ENABLE_NVPCF_PATCH" = true ]; then
         [ -z "$DKMS_PKG_NAME" ] && DKMS_PKG_NAME="nvidia"
         [ -z "$DKMS_PKG_VER" ] && DKMS_PKG_VER=$(basename "$NVIDIA_SRC" | sed -E 's/^(nvidia-open-|nvidia-)//')
 
+        KVER=$(uname -r)
+        NEED_DKMS_BUILD=false
+
         if grep -q "CONFIGURE_TURBO_V2" "$NVIDIA_SRC/src/nvidia/arch/nvalloc/unix/src/osapi.c" 2>/dev/null; then
-            success "NVIDIA NVPCF 50W Turbo Engine patch is already applied to $NVIDIA_SRC."
-            NVPCF_PATCH_APPLIED=true
+            if command -v dkms >/dev/null 2>&1 && dkms status -m "$DKMS_PKG_NAME" -v "$DKMS_PKG_VER" -k "$KVER" 2>/dev/null | grep -q ": installed"; then
+                success "NVIDIA NVPCF 50W Turbo Engine patch is already applied and installed for $KVER."
+                NVPCF_PATCH_APPLIED=true
+            else
+                info "NVIDIA NVPCF 50W patch is present in $NVIDIA_SRC, rebuilding DKMS module for $KVER..."
+                NEED_DKMS_BUILD=true
+            fi
         else
             info "Validating NVPCF 50W patch against $NVIDIA_SRC ($DKMS_PKG_NAME/$DKMS_PKG_VER)..."
             if patch --dry-run -p1 -N --batch -d "$NVIDIA_SRC" -i "$PATCH_FILE" >/dev/null 2>&1; then
                 info "Applying NVPCF 50W Turbo Engine patch to $NVIDIA_SRC..."
                 patch -p1 -N --batch -d "$NVIDIA_SRC" -i "$PATCH_FILE"
-                KVER=$(uname -r)
-                if command -v dkms >/dev/null 2>&1; then
-                    info "Rebuilding and installing patched NVIDIA DKMS module for $KVER..."
-                    if ! dkms build -m "$DKMS_PKG_NAME/$DKMS_PKG_VER" -k "$KVER" --force; then
-                        error "dkms build failed for $DKMS_PKG_NAME/$DKMS_PKG_VER on $KVER."
-                        error "Check build log in /var/lib/dkms/$DKMS_PKG_NAME/$DKMS_PKG_VER/build/make.log."
-                        exit 1
-                    fi
-                    if ! dkms install -m "$DKMS_PKG_NAME/$DKMS_PKG_VER" -k "$KVER" --force; then
-                        error "dkms install failed for $DKMS_PKG_NAME/$DKMS_PKG_VER on $KVER."
-                        exit 1
-                    fi
-                    success "Patched NVIDIA DKMS module successfully built and installed."
-                    NVPCF_PATCH_APPLIED=true
-                else
-                    error "'dkms' command not found. Cannot rebuild NVIDIA kernel module."
-                    exit 1
-                fi
+                NEED_DKMS_BUILD=true
             else
                 warn "Patch dry-run failed for $NVIDIA_SRC (driver version does not match patch cleanly)."
                 info "Skipping kernel patch cleanly. SGPC ACPI fix will still provide stock 35W base TGP."
+            fi
+        fi
+
+        if [ "$NEED_DKMS_BUILD" = true ]; then
+            if command -v dkms >/dev/null 2>&1; then
+                # Remove broken kernel symlink left by interrupted DKMS runs so install --force does not trip
+                STALE_DKMS_LINK="/var/lib/dkms/$DKMS_PKG_NAME/kernel-$KVER-$(uname -m)"
+                if [ -L "$STALE_DKMS_LINK" ] && [ ! -e "$STALE_DKMS_LINK" ]; then
+                    rm -f "$STALE_DKMS_LINK"
+                fi
+                info "Rebuilding and installing patched NVIDIA DKMS module for $KVER..."
+                if ! dkms build -m "$DKMS_PKG_NAME/$DKMS_PKG_VER" -k "$KVER" --force; then
+                    error "dkms build failed for $DKMS_PKG_NAME/$DKMS_PKG_VER on $KVER."
+                    error "Check build log in /var/lib/dkms/$DKMS_PKG_NAME/$DKMS_PKG_VER/build/make.log."
+                    exit 1
+                fi
+                if ! dkms install -m "$DKMS_PKG_NAME/$DKMS_PKG_VER" -k "$KVER" --force; then
+                    error "dkms install failed for $DKMS_PKG_NAME/$DKMS_PKG_VER on $KVER."
+                    exit 1
+                fi
+                success "Patched NVIDIA DKMS module successfully built and installed."
+                NVPCF_PATCH_APPLIED=true
+            else
+                error "'dkms' command not found. Cannot rebuild NVIDIA kernel module."
+                exit 1
             fi
         fi
 
