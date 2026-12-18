@@ -7,7 +7,7 @@ Fixes NVIDIA RTX 3050 Ti power management on the **Microsoft Surface Laptop Stud
 - **50W Dynamic Boost (Optional):** Unlocks the full 50W TGP ceiling on AC power (up from the 35W base limit) via ACPI `SGPC` steering + an optional `nvidia-open-dkms` patch.
 - **+650 MHz VRAM Overclock (Optional):** Applies a 6.15 GHz memory clock offset via NVML natively on Wayland (installer prompts interactively).
 
-> **Note:** Tested on Surface Laptop Studio 1 (i7-11370H + RTX 3050 Ti). Surface Laptop Studio 2 is currently untested.
+> **Note:** Tested on Surface Laptop Studio 1 (RTX 3050Ti/A2000). Surface Laptop Studio 2 is currently untested.
 
 ---
 
