@@ -22,7 +22,6 @@ Fixes NVIDIA RTX 3050 Ti power management on the **Microsoft Surface Laptop Stud
 ```bash
 git clone https://github.com/besiple/surface-laptop-studio-dgpu-fix.git
 cd surface-laptop-studio-dgpu-fix
-chmod +x install.sh
 sudo ./install.sh
 sudo reboot
 ```
