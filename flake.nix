@@ -42,7 +42,7 @@
                   device = "none";
                   fsType = "tmpfs";
                 };
-                system.stateVersion = "25.05";
+                system.stateVersion = "26.11";
 
                 services.xserver.videoDrivers = [ "nvidia" ];
                 hardware.nvidia.prime = {
