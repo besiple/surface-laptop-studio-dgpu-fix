@@ -26,9 +26,6 @@ sudo ./install.sh
 sudo reboot
 ```
 
-Running `sudo ./install.sh` starts interactive mode and prompts for optional features (50W Dynamic Boost patch and +650 MHz VRAM overclock).
-
-
 ### NixOS (Flake)
 
 Add this repository as a flake input and import `nixosModules.default` in your NixOS configuration:
