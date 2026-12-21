@@ -37,6 +37,51 @@ sudo ./install.sh --nvpcf-patch
 sudo ./install.sh --no-nvpcf-patch
 ```
 
+### NixOS (Flake)
+
+Add this repository as a flake input and import `nixosModules.default` in your NixOS configuration:
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    surface-dgpu-fix.url = "github:besiple/surface-laptop-studio-dgpu-fix";
+  };
+
+  outputs = { nixpkgs, surface-dgpu-fix, ... }: {
+    nixosConfigurations.my-surface = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        surface-dgpu-fix.nixosModules.default
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+Then enable the module in `configuration.nix` (PRIME offload is required by NixOS when `powerManagement.finegrained` is enabled):
+
+```nix
+{
+  services.xserver.videoDrivers = [ "nvidia" ];
+
+  hardware.nvidia.prime = {
+    offload.enable = true;
+    offload.enableOffloadCmd = true;
+    intelBusId = "PCI:0:2:0";
+    nvidiaBusId = "PCI:243:0:0";
+  };
+
+  hardware.surface-laptop-studio.dgpu = {
+    enable = true;
+    nvpcfPatch.enable = true;   # Optional: 50W Dynamic Boost (requires open modules)
+    vramOverclock.enable = true; # Optional: +650 MHz (6.15 GHz) VRAM offset
+  };
+}
+```
+
 ---
 
 ## Benchmarks
