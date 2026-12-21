@@ -28,14 +28,6 @@ sudo reboot
 
 Running `sudo ./install.sh` starts interactive mode and prompts for optional features (50W Dynamic Boost patch and +650 MHz VRAM overclock).
 
-For scripted / non-interactive installs, pass flags directly:
-```bash
-# Full 50W Dynamic Boost patch:
-sudo ./install.sh --nvpcf-patch
-
-# Stock drivers only (fixes 10W bug at factory 35W TGP):
-sudo ./install.sh --no-nvpcf-patch
-```
 
 ### NixOS (Flake)
 
