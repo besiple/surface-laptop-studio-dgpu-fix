@@ -7,9 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Release tag (e.g. v1.0.1-nightly)'
         required: true
         type: string
+      title:
+        description: 'Optional release title override'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark release as prerelease (nightly/beta/rc)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -20,23 +29,48 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Determine tag
+      - name: Determine tag and metadata
         id: meta
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
+            TITLE_OVERRIDE="${{ inputs.title }}"
+            PRE_INPUT="${{ inputs.prerelease }}"
           else
             TAG="${GITHUB_REF_NAME}"
+            TITLE_OVERRIDE=""
+            PRE_INPUT="false"
           fi
+
+          PRERELEASE="false"
+          if [ "$PRE_INPUT" = "true" ] || echo "$TAG" | grep -qiE '-(nightly|alpha|beta|rc)'; then
+            PRERELEASE="true"
+          fi
+
+          if [ -n "$TITLE_OVERRIDE" ]; then
+            TITLE="$TITLE_OVERRIDE"
+          else
+            TAG_MSG="$(git for-each-ref "refs/tags/${TAG}" --format='%(contents:subject)' 2>/dev/null || true)"
+            if [ -n "$TAG_MSG" ] && [ "$TAG_MSG" != "$TAG" ]; then
+              TITLE="Surface Laptop Studio dGPU Fix ${TAG} — ${TAG_MSG}"
+            else
+              TITLE="Surface Laptop Studio dGPU Fix ${TAG}"
+            fi
+          fi
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
       - name: Build release archive
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           STAGE="surface-laptop-studio-dgpu-fix-${TAG}"
           mkdir -p "$STAGE"
-          cp -r install.sh uninstall.sh README.md LICENSE patches scripts "$STAGE/"
+          cp -r install.sh uninstall.sh README.md LICENSE flake.nix nix patches scripts "$STAGE/"
           chmod +x "$STAGE/install.sh" "$STAGE/uninstall.sh"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
@@ -44,15 +78,17 @@ jobs:
       - name: Generate release notes
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          TITLE="${{ steps.meta.outputs.title }}"
           ARCHIVE="surface-laptop-studio-dgpu-fix-${TAG}.tar.gz"
           cat <<EOF > release_notes.md
-          ## Surface Laptop Studio dGPU Fix (${TAG})
+          ## ${TITLE}
 
-          Fixes NVIDIA RTX 3050 Ti power management on the **Microsoft Surface Laptop Studio 1 (Model 1964)** under Linux:
+          Fixes NVIDIA RTX 3050 Ti / A2000 power management on the **Microsoft Surface Laptop Studio 1 (Model 1964)** under Linux:
           - **10W Sleep Throttle Fix:** Prevents the dGPU from waking out of \`D3cold\` stuck at 10W (\`P8\` state).
           - **D3cold Idle Sleep:** Enables Runtime D3 (\`0W\` / \`0 MHz\` idle draw) with Wayland sleep stability.
           - **50W Dynamic Boost (Optional):** Unlocks 50.0W TGP on AC power via ACPI \`SGPC\` steering + \`nvidia-open-dkms\` patch.
           - **+650 MHz VRAM Overclock (Optional):** Applies 6.15 GHz memory clock offset via NVML natively on Wayland.
+          - **NixOS Support (New!):** Declarative NixOS flake & module added via PR #3 (thanks to @cfouche3005).
 
           ---
 
@@ -83,6 +119,48 @@ jobs:
           sudo reboot
           \`\`\`
 
+          ### Option 3: NixOS (Flake)
+          Add this repository as a flake input and import \`nixosModules.default\` in your NixOS configuration:
+          \`\`\`nix
+          # flake.nix
+          {
+            inputs = {
+              nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+              surface-dgpu-fix.url = "github:${{ github.repository }}/${TAG}";
+            };
+
+            outputs = { nixpkgs, surface-dgpu-fix, ... }: {
+              nixosConfigurations.my-surface = nixpkgs.lib.nixosSystem {
+                system = "x86_64-linux";
+                modules = [
+                  surface-dgpu-fix.nixosModules.default
+                  ./configuration.nix
+                ];
+              };
+            };
+          }
+          \`\`\`
+
+          Then enable the module in \`configuration.nix\`:
+          \`\`\`nix
+          {
+            services.xserver.videoDrivers = [ "nvidia" ];
+
+            hardware.nvidia.prime = {
+              offload.enable = true;
+              offload.enableOffloadCmd = true;
+              intelBusId = "PCI:0:2:0";
+              nvidiaBusId = "PCI:243:0:0";
+            };
+
+            hardware.surface-laptop-studio.dgpu = {
+              enable = true;
+              nvpcfPatch.enable = true;    # Optional: 50W Dynamic Boost (requires open modules)
+              vramOverclock.enable = true; # Optional: +650 MHz (6.15 GHz) VRAM offset
+            };
+          }
+          \`\`\`
+
           ### Non-Interactive Flags
           \`\`\`bash
           # Full 50W Dynamic Boost patch:
@@ -98,12 +176,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          TITLE="${{ steps.meta.outputs.title }}"
+          PRERELEASE="${{ steps.meta.outputs.prerelease }}"
           ARCHIVE="surface-laptop-studio-dgpu-fix-${TAG}.tar.gz"
+
+          PRE_FLAG=""
+          if [ "$PRERELEASE" = "true" ]; then
+            PRE_FLAG="--prerelease"
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Surface Laptop Studio dGPU Fix ${TAG}" --notes-file release_notes.md
+            gh release edit "$TAG" --title "$TITLE" --notes-file release_notes.md $PRE_FLAG
             gh release upload "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --clobber
           else
             gh release create "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" \
-              --title "Surface Laptop Studio dGPU Fix ${TAG}" \
-              --notes-file release_notes.md
+              --title "$TITLE" \
+              --notes-file release_notes.md \
+              $PRE_FLAG
           fi
